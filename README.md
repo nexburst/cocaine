@@ -7,7 +7,7 @@ Keep your Mac awake. A tiny, dependency-light Rust alternative to [Caffeine](htt
 ## Install
 
 ```sh
-cargo install --git https://github.com/pedrosanzmtz/cocaine
+cargo install --git https://github.com/nexburst/cocaine
 ```
 
 ## Menu bar app

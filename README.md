@@ -6,20 +6,26 @@ Keep your computer awake. A tiny Rust alternative to [Caffeine](https://www.caff
 
 ## Install
 
-### macOS
+macOS and Linux (x86_64 and arm64), no sudo:
 
 ```sh
-cargo install --git https://github.com/nexburst/cocaine
+curl -fsSL https://raw.githubusercontent.com/nexburst/cocaine/main/install.sh | sh
 ```
 
-### Ubuntu / Debian
+This puts `cocaine` in `~/.local/bin` (on Linux it also adds a menu entry). The download is checked against the release's `SHA256SUMS` first. Running it again upgrades.
+
+- Start at login too: `... | sh -s -- --autostart` (a LaunchAgent on macOS, `~/.config/autostart` on Linux)
+- Uninstall: `... | sh -s -- --uninstall`
+- A specific version: `COCAINE_VERSION=v0.1.0`; another directory: `COCAINE_INSTALL_DIR=/path`
+
+On Linux the top-bar icon needs `libayatana-appindicator3-1`, which Ubuntu desktops already have. On vanilla GNOME, also install the [AppIndicator extension](https://extensions.gnome.org/extension/615/appindicator-support/).
+
+### From source
 
 ```sh
-sudo apt install libgtk-3-dev libayatana-appindicator3-dev
+# Ubuntu/Debian only: sudo apt install libgtk-3-dev libayatana-appindicator3-dev
 cargo install --git https://github.com/nexburst/cocaine
 ```
-
-The cup appears in the top bar via AppIndicator support, which Ubuntu enables by default. On vanilla GNOME, install the [AppIndicator extension](https://extensions.gnome.org/extension/615/appindicator-support/).
 
 ## Menu bar app
 
@@ -60,16 +66,14 @@ Over SSH, polkit usually won't let a remote session take a logind inhibitor. `co
 
 ## Start at login
 
-- **macOS:** System Settings → General → Login Items → add `~/.cargo/bin/cocaine`.
-- **Linux:** create `~/.config/autostart/cocaine.desktop`:
+Install with `--autostart` (see above), or by hand:
 
-  ```ini
-  [Desktop Entry]
-  Type=Application
-  Name=cocaine
-  Exec=/home/YOU/.cargo/bin/cocaine
-  X-GNOME-Autostart-enabled=true
-  ```
+- **macOS:** System Settings → General → Login Items → add `~/.local/bin/cocaine`.
+- **Linux:** copy the menu entry: `cp ~/.local/share/applications/cocaine.desktop ~/.config/autostart/`.
+
+## Releasing
+
+Bump `version` in `Cargo.toml`, merge, then push a tag `vX.Y.Z`. The release workflow builds all four targets, tests `install.sh` against them, and publishes the GitHub release with `SHA256SUMS`.
 
 ## License
 

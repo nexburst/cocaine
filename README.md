@@ -12,11 +12,13 @@ macOS and Linux (x86_64 and arm64), no sudo:
 curl -fsSL https://raw.githubusercontent.com/nexburst/cocaine/main/install.sh | sh
 ```
 
-This puts `cocaine` in `~/.local/bin` (on Linux it also adds a menu entry). The download is checked against the release's `SHA256SUMS` first. Running it again upgrades.
+On **macOS** this installs `cocaine.app` into `/Applications` (or `~/Applications`), so you start it like any app: press **⌘Space**, type `cocaine`, hit Return. On **Linux** it adds an app-launcher entry. Either way the `cocaine` command goes in `~/.local/bin`. The download is checked against the release's `SHA256SUMS` first, and running the script again upgrades.
+
+Only one cocaine runs at a time: starting it again while the cup is already in the menu bar does nothing.
 
 - Start at login too: `... | sh -s -- --autostart` (a LaunchAgent on macOS, `~/.config/autostart` on Linux)
 - Uninstall: `... | sh -s -- --uninstall`
-- A specific version: `COCAINE_VERSION=v0.1.0`; another directory: `COCAINE_INSTALL_DIR=/path`
+- A specific version: `COCAINE_VERSION=v0.2.0`; other places: `COCAINE_INSTALL_DIR=/path` (the command), `COCAINE_APP_DIR=/path` (macOS, the app)
 
 On Linux the top-bar icon needs `libayatana-appindicator3-1`, which Ubuntu desktops already have. On vanilla GNOME, also install the [AppIndicator extension](https://extensions.gnome.org/extension/615/appindicator-support/).
 
@@ -28,6 +30,8 @@ cargo install --git https://github.com/nexburst/cocaine
 ```
 
 ## Menu bar app
+
+Start it from Spotlight (macOS) or the app launcher (Linux), or from a terminal:
 
 ```sh
 cocaine            # start the menu bar app
@@ -68,7 +72,7 @@ Over SSH, polkit usually won't let a remote session take a logind inhibitor. `co
 
 Install with `--autostart` (see above), or by hand:
 
-- **macOS:** System Settings → General → Login Items → add `~/.local/bin/cocaine`.
+- **macOS:** System Settings → General → Login Items → **+** → `cocaine` in Applications.
 - **Linux:** copy the menu entry: `cp ~/.local/share/applications/cocaine.desktop ~/.config/autostart/`.
 
 ## Releasing

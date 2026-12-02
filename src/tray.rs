@@ -105,7 +105,16 @@ impl App {
     }
 }
 
-pub fn run(default_duration: Option<Duration>, display: bool, start_active: bool) -> ! {
+pub fn run(default_duration: Option<Duration>, display: bool, start_active: bool) -> i32 {
+    // One cup in the menu bar: launching again (Spotlight, login item, a
+    // terminal) while it is already running does nothing.
+    let _lock = match single_instance_lock() {
+        Ok(lock) => lock,
+        Err(()) => {
+            eprintln!("cocaine is already running; look for the cup in the menu bar.");
+            return 0;
+        }
+    };
     #[allow(unused_mut)]
     let mut event_loop = EventLoopBuilder::<UserEvent>::with_user_event().build();
     // No Dock icon, no app switcher entry: menu bar only.
@@ -227,6 +236,34 @@ pub fn run(default_duration: Option<Duration>, display: bool, start_active: bool
             }
         }
     })
+}
+
+/// Takes a per-user lock for the lifetime of the menu bar app. `Err` means
+/// another instance holds it; `Ok(None)` means no lock file could be made,
+/// in which case running anyway beats refusing to start.
+fn single_instance_lock() -> Result<Option<std::fs::File>, ()> {
+    use std::os::unix::io::AsRawFd;
+
+    // SAFETY: getuid cannot fail.
+    let uid = unsafe { libc::getuid() };
+    let dir = std::env::var_os("XDG_RUNTIME_DIR")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(std::env::temp_dir);
+    let path = dir.join(format!("cocaine-{uid}.lock"));
+    let Ok(file) = std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(&path)
+    else {
+        return Ok(None);
+    };
+    // SAFETY: the fd is valid while `file` lives; the lock is released when it closes.
+    if unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0 {
+        Ok(Some(file))
+    } else {
+        Err(())
+    }
 }
 
 fn cup_icon(active: bool) -> Icon {

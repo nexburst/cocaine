@@ -1,5 +1,7 @@
 //! macOS power assertions via IOKit (the same mechanism `caffeinate` uses).
 
+use super::Kind;
+
 use core_foundation::base::TCFType;
 use core_foundation::string::{CFString, CFStringRef};
 
@@ -20,24 +22,6 @@ unsafe extern "C" {
     fn IOPMAssertionRelease(id: IOPMAssertionID) -> IOReturn;
 }
 
-/// What kind of sleep to prevent.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Kind {
-    /// Prevent idle system sleep; the display may still turn off.
-    System,
-    /// Prevent idle display sleep (which also keeps the system awake).
-    Display,
-}
-
-impl Kind {
-    fn as_cf(self) -> &'static str {
-        match self {
-            Kind::System => "PreventUserIdleSystemSleep",
-            Kind::Display => "PreventUserIdleDisplaySleep",
-        }
-    }
-}
-
 /// An active power assertion. Sleep is prevented until this is dropped.
 pub struct Assertion {
     id: IOPMAssertionID,
@@ -45,7 +29,10 @@ pub struct Assertion {
 
 impl Assertion {
     pub fn new(kind: Kind, reason: &str) -> Result<Self, String> {
-        let ty = CFString::new(kind.as_cf());
+        let ty = CFString::new(match kind {
+            Kind::System => "PreventUserIdleSystemSleep",
+            Kind::Display => "PreventUserIdleDisplaySleep",
+        });
         let name = CFString::new(reason);
         let mut id: IOPMAssertionID = 0;
         // SAFETY: both CFStrings are valid for the duration of the call and `id` is a valid out pointer.

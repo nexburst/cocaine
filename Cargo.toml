@@ -2,21 +2,26 @@
 name = "cocaine"
 version = "0.1.0"
 edition = "2024"
-description = "Keep your Mac awake. A tiny Rust alternative to Caffeine."
+description = "Keep your computer awake. A tiny Rust alternative to Caffeine for macOS and Linux."
 license = "MIT"
 repository = "https://github.com/nexburst/cocaine"
 readme = "README.md"
-keywords = ["macos", "caffeine", "sleep", "menubar", "caffeinate"]
+keywords = ["macos", "linux", "caffeine", "sleep", "menubar"]
 categories = ["command-line-utilities"]
 
 [dependencies]
 clap = { version = "4.6.10", features = ["derive"] }
 
-[target.'cfg(target_os = "macos")'.dependencies]
-core-foundation = "0.10.1"
+[target.'cfg(any(target_os = "macos", target_os = "linux"))'.dependencies]
 tao = "0.38.0"
 tray-icon = "0.27.0"
 libc = "0.2.191"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+core-foundation = "0.10.1"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+zbus = { version = "5", default-features = false, features = ["async-io", "blocking-api"] }
 
 [profile.release]
 lto = true

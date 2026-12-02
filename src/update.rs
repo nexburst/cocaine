@@ -73,9 +73,22 @@ pub fn is_newer(tag: &str, current: &str) -> bool {
 
 /// The running executable, with links resolved (so ~/.local/bin/cocaine
 /// leads to the cocaine.app it points into).
+///
+/// Call it before installing: on Linux, once the file is replaced the
+/// running program's path reads `.../cocaine (deleted)`.
 pub fn current_exe() -> Result<PathBuf, String> {
     let exe = std::env::current_exe().map_err(|e| format!("cannot find this program: {e}"))?;
+    let exe = strip_deleted(exe);
     Ok(std::fs::canonicalize(&exe).unwrap_or(exe))
+}
+
+/// Linux marks a replaced program's path with ` (deleted)`; the new file is
+/// at the path without it.
+fn strip_deleted(exe: PathBuf) -> PathBuf {
+    match exe.to_str().and_then(|s| s.strip_suffix(" (deleted)")) {
+        Some(s) => PathBuf::from(s),
+        None => exe,
+    }
 }
 
 /// The cocaine.app that contains `exe`, if any.
@@ -173,6 +186,12 @@ pub fn log_path() -> PathBuf {
 /// Starts `exe` (or its cocaine.app) again with `args`, a second after this
 /// process exits and releases the single-instance lock.
 pub fn relaunch(exe: &Path, args: &[String]) -> std::io::Result<()> {
+    if !exe.is_file() {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::NotFound,
+            format!("{} does not exist", exe.display()),
+        ));
+    }
     let mut cmd = Command::new("sh");
     match app_bundle(exe) {
         Some(app) if cfg!(target_os = "macos") => {
@@ -233,6 +252,18 @@ mod tests {
         );
         assert_eq!(tag_from_url("https://x/releases/tag/v1.0.0;rm"), None);
         assert_eq!(tag_from_url("https://x/releases/tag/main"), None);
+    }
+
+    #[test]
+    fn replaced_program_path() {
+        assert_eq!(
+            strip_deleted(PathBuf::from("/home/me/.local/bin/cocaine (deleted)")),
+            PathBuf::from("/home/me/.local/bin/cocaine")
+        );
+        assert_eq!(
+            strip_deleted(PathBuf::from("/home/me/.local/bin/cocaine")),
+            PathBuf::from("/home/me/.local/bin/cocaine")
+        );
     }
 
     #[test]

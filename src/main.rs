@@ -1,12 +1,12 @@
-//! cocaine — keep your Mac awake. A tiny Rust alternative to Caffeine.
-#![cfg_attr(not(target_os = "macos"), allow(dead_code))]
+//! cocaine — keep your computer awake. A tiny Rust alternative to Caffeine for macOS and Linux.
+#![cfg_attr(not(any(target_os = "macos", target_os = "linux")), allow(dead_code))]
 
 mod duration;
 mod icon;
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 mod assertion;
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 mod tray;
 
 use std::time::Duration;
@@ -16,7 +16,7 @@ use clap::{Args, Parser, Subcommand};
 #[derive(Parser)]
 #[command(
     version,
-    about = "Keep your Mac awake. A tiny Rust alternative to Caffeine."
+    about = "Keep your computer awake. A tiny Rust alternative to Caffeine for macOS and Linux."
 )]
 struct Cli {
     #[command(subcommand)]
@@ -32,7 +32,7 @@ struct TrayArgs {
     #[arg(short = 't', long, value_parser = duration::parse)]
     duration: Option<Duration>,
 
-    /// Also keep the display on (not just the system).
+    /// Also keep the display on (no blanking or screen lock), not just the system.
     #[arg(short, long)]
     display: bool,
 
@@ -43,7 +43,7 @@ struct TrayArgs {
 
 #[derive(Subcommand)]
 enum Command {
-    /// Keep the Mac awake from the terminal, without a menu bar icon.
+    /// Keep the computer awake from the terminal, without a menu bar icon.
     Run(RunArgs),
 }
 
@@ -53,7 +53,7 @@ struct RunArgs {
     #[arg(short = 't', long, value_parser = duration::parse)]
     duration: Option<Duration>,
 
-    /// Also keep the display on (not just the system).
+    /// Also keep the display on (no blanking or screen lock), not just the system.
     #[arg(short, long)]
     display: bool,
 
@@ -75,12 +75,12 @@ fn main() {
     std::process::exit(code);
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 fn tray_run(args: TrayArgs) -> i32 {
     tray::run(args.duration, args.display, args.active)
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 fn cli_run(args: RunArgs) -> i32 {
     use assertion::{Assertion, Kind};
     use std::time::Instant;
@@ -114,12 +114,14 @@ fn cli_run(args: RunArgs) -> i32 {
 
     let deadline = args.duration.map(|d| Instant::now() + d);
     match (deadline, args.wait) {
-        (None, None) => eprintln!("cocaine: keeping your Mac awake. Press Ctrl-C to stop."),
+        (None, None) => eprintln!("cocaine: keeping your computer awake. Press Ctrl-C to stop."),
         (Some(_), _) => eprintln!(
-            "cocaine: keeping your Mac awake for {}.",
+            "cocaine: keeping your computer awake for {}.",
             duration::format_remaining(args.duration.unwrap())
         ),
-        (None, Some(pid)) => eprintln!("cocaine: keeping your Mac awake until PID {pid} exits."),
+        (None, Some(pid)) => {
+            eprintln!("cocaine: keeping your computer awake until PID {pid} exits.")
+        }
     }
 
     loop {
@@ -135,21 +137,21 @@ fn cli_run(args: RunArgs) -> i32 {
     }
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 fn process_alive(pid: u32) -> bool {
     // SAFETY: kill with signal 0 only checks for existence/permission.
     let rc = unsafe { libc::kill(pid as libc::pid_t, 0) };
     rc == 0 || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
 fn tray_run(_: TrayArgs) -> i32 {
-    eprintln!("cocaine only supports macOS.");
+    eprintln!("cocaine only supports macOS and Linux.");
     1
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
 fn cli_run(_: RunArgs) -> i32 {
-    eprintln!("cocaine only supports macOS.");
+    eprintln!("cocaine only supports macOS and Linux.");
     1
 }

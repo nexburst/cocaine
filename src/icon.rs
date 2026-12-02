@@ -1,9 +1,15 @@
 //! Procedurally drawn coffee-cup template icons for the menu bar.
 //!
-//! macOS template images only use the alpha channel, so the system tints them
-//! to match light/dark menu bars automatically.
+//! On macOS these are template images: only the alpha channel matters and the
+//! system tints them to match light/dark menu bars. Linux top bars (e.g.
+//! Ubuntu's Yaru) are dark and don't tint, so the cup is drawn in white there.
 
 pub const SIZE: u32 = 36; // drawn at 2x for Retina; macOS scales to 18pt
+
+#[cfg(target_os = "macos")]
+const INK: [u8; 4] = [0, 0, 0, 255];
+#[cfg(not(target_os = "macos"))]
+const INK: [u8; 4] = [255, 255, 255, 255];
 
 /// Returns RGBA pixels for the cup icon. `active` draws a full cup with steam,
 /// otherwise an empty outline.
@@ -13,7 +19,7 @@ pub fn cup(active: bool) -> Vec<u8> {
     let mut set = |x: i32, y: i32| {
         if (0..n).contains(&x) && (0..n).contains(&y) {
             let i = ((y * n + x) * 4) as usize;
-            px[i..i + 4].copy_from_slice(&[0, 0, 0, 255]);
+            px[i..i + 4].copy_from_slice(&INK);
         }
     };
 

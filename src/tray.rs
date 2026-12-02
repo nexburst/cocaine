@@ -1,9 +1,13 @@
-//! Menu bar app: left-click the cup to toggle, right-click for options.
+//! Menu bar / top bar app.
+//!
+//! macOS: left-click the cup to toggle, right-click for options.
+//! Linux: an AppIndicator; click opens the menu (AppIndicators have no click events).
 
 use std::time::{Duration, Instant};
 
 use tao::event::{Event, StartCause};
 use tao::event_loop::{ControlFlow, EventLoopBuilder};
+#[cfg(target_os = "macos")]
 use tao::platform::macos::{ActivationPolicy, EventLoopExtMacOS};
 use tray_icon::menu::{
     CheckMenuItem, Menu, MenuEvent, MenuId, MenuItem, PredefinedMenuItem, Submenu,
@@ -78,8 +82,7 @@ impl App {
 
     fn refresh(&self) {
         let active = self.assertion.is_some();
-        let icon = Icon::from_rgba(icon::cup(active), icon::SIZE, icon::SIZE).expect("valid icon");
-        let _ = self.tray.set_icon_templated(Some(icon));
+        let _ = set_icon(&self.tray, active);
         self.toggle
             .set_text(if active { "Deactivate" } else { "Activate" });
         let tooltip = match (active, self.deadline) {
@@ -103,8 +106,10 @@ impl App {
 }
 
 pub fn run(default_duration: Option<Duration>, display: bool, start_active: bool) -> ! {
+    #[allow(unused_mut)]
     let mut event_loop = EventLoopBuilder::<UserEvent>::with_user_event().build();
     // No Dock icon, no app switcher entry: menu bar only.
+    #[cfg(target_os = "macos")]
     event_loop.set_activation_policy(ActivationPolicy::Accessory);
 
     let proxy = event_loop.create_proxy();
@@ -150,10 +155,7 @@ pub fn run(default_duration: Option<Duration>, display: bool, start_active: bool
                 let tray = TrayIconBuilder::new()
                     .with_menu(Box::new(menu))
                     .with_menu_on_left_click(false)
-                    .with_icon_templated(
-                        Icon::from_rgba(icon::cup(false), icon::SIZE, icon::SIZE)
-                            .expect("valid icon"),
-                    )
+                    .with_icon(cup_icon(false))
                     .with_tooltip("cocaine")
                     .build()
                     .expect("failed to create menu bar icon");
@@ -225,4 +227,19 @@ pub fn run(default_duration: Option<Duration>, display: bool, start_active: bool
             }
         }
     })
+}
+
+fn cup_icon(active: bool) -> Icon {
+    Icon::from_rgba(icon::cup(active), icon::SIZE, icon::SIZE).expect("valid icon")
+}
+
+/// macOS template images are tinted by the system to match the menu bar.
+#[cfg(target_os = "macos")]
+fn set_icon(tray: &TrayIcon, active: bool) -> tray_icon::Result<()> {
+    tray.set_icon_templated(Some(cup_icon(active)))
+}
+
+#[cfg(not(target_os = "macos"))]
+fn set_icon(tray: &TrayIcon, active: bool) -> tray_icon::Result<()> {
+    tray.set_icon(Some(cup_icon(active)))
 }

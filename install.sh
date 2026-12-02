@@ -4,7 +4,10 @@
 #   curl -fsSL https://raw.githubusercontent.com/nexburst/cocaine/main/install.sh | sh
 #   curl -fsSL https://raw.githubusercontent.com/nexburst/cocaine/main/install.sh | sh -s -- --autostart
 #
-# Puts the cocaine binary in ~/.local/bin. No sudo.
+# Puts the cocaine command in ~/.local/bin. No sudo.
+# macOS: installs cocaine.app into /Applications (or ~/Applications when
+#   /Applications is not writable), so it starts from Spotlight (Cmd-Space),
+#   Launchpad or Finder; the command is a link into the app.
 # Linux: also adds a menu entry, so cocaine can be started from the app launcher.
 # --autostart: also start cocaine at login (Linux: ~/.config/autostart,
 #   macOS: a LaunchAgent), and start it now.
@@ -15,7 +18,8 @@
 #
 # Environment:
 #   COCAINE_VERSION        a release tag (v0.1.0) instead of the latest release
-#   COCAINE_INSTALL_DIR    where the binary goes (default ~/.local/bin)
+#   COCAINE_INSTALL_DIR    where the command goes (default ~/.local/bin)
+#   COCAINE_APP_DIR        macOS: where cocaine.app goes (default: see above)
 #   COCAINE_DOWNLOAD_BASE  for tests only: the release's download URL, https://
 #                          or file:// (a directory holding the assets and SHA256SUMS)
 #
@@ -84,11 +88,34 @@ cocaine_install() {
   *) die "$os is not supported; cocaine runs on macOS and Linux" ;;
   esac
 
+  # macOS: where cocaine.app goes.
+  if [ -n "${COCAINE_APP_DIR:-}" ]; then
+    case "$COCAINE_APP_DIR" in
+    /*) ;;
+    *) die "COCAINE_APP_DIR must be an absolute path (got '$COCAINE_APP_DIR')" ;;
+    esac
+    case "$COCAINE_APP_DIR" in
+    *"$nl"* | *"$cr"* | *[\"\`\$\\%\<\>\&]*) die "COCAINE_APP_DIR must not contain a line break or \" \` \$ \\ % < > &" ;;
+    esac
+    app_dir="$COCAINE_APP_DIR"
+  elif [ -w /Applications ]; then
+    app_dir=/Applications
+  else
+    app_dir="$HOME/Applications"
+  fi
+  app="$app_dir/cocaine.app"
+  app_exe="$app/Contents/MacOS/cocaine"
+
   # Stops a running cocaine started by the LaunchAgent (macOS).
   launch_agent_stop() {
     if [ "$platform" = macos ] && command -v launchctl >/dev/null 2>&1; then
       launchctl bootout "gui/$(id -u)/$label" >/dev/null 2>&1 || true
     fi
+  }
+
+  # True if $1 is a cocaine.app this script installed (never delete another app).
+  is_our_app() {
+    [ -f "$1/Contents/Info.plist" ] && grep -q "<string>$label</string>" "$1/Contents/Info.plist"
   }
 
   # --- uninstall -----------------------------------------------------------
@@ -102,6 +129,15 @@ cocaine_install() {
         removed=1
       fi
     done
+    if [ "$platform" = macos ]; then
+      for a in "$app" /Applications/cocaine.app "$HOME/Applications/cocaine.app"; do
+        if is_our_app "$a"; then
+          rm -rf -- "$a"
+          say "removed $a"
+          removed=1
+        fi
+      done
+    fi
     if [ "$platform" = linux ] && command -v update-desktop-database >/dev/null 2>&1; then
       update-desktop-database "$data_dir/applications" >/dev/null 2>&1 || true
     fi
@@ -185,17 +221,66 @@ cocaine_install() {
   mkdir "$tmp/x"
   tar -xzf "$tmp/$name" -C "$tmp/x"
   new="$tmp/x/${name%.tar.gz}/cocaine"
+  new_app="$tmp/x/${name%.tar.gz}/cocaine.app"
   [ -f "$new" ] || die "$name has no cocaine binary inside"
 
   # --- put it in place -----------------------------------------------------
-  # A running copy (e.g. from a LaunchAgent) keeps running the old file until
-  # restarted; the move replaces it in one step.
+  # A running copy keeps running the old file until restarted; every move
+  # below replaces the old one in one step.
   mkdir -p "$bin_dir"
-  cp "$new" "$exe.new.$$"
-  chmod 755 "$exe.new.$$"
-  mv -f "$exe.new.$$" "$exe"
-  version=$("$exe" --version 2>/dev/null || echo "${name%-"$target".tar.gz}")
-  say "Installed $version to $exe"
+  if [ "$platform" = macos ] && [ -d "$new_app" ]; then
+    if [ -e "$app" ] && ! is_our_app "$app"; then
+      die "$app exists and is not cocaine's; move it away or set COCAINE_APP_DIR"
+    fi
+    mkdir -p "$app_dir" || die "could not create $app_dir"
+    rm -rf "$app_dir/.cocaine.app.new"
+    cp -R "$new_app" "$app_dir/.cocaine.app.new" || {
+      rm -rf "$app_dir/.cocaine.app.new"
+      die "could not copy cocaine.app to $app_dir"
+    }
+    rm -rf "$app"
+    mv "$app_dir/.cocaine.app.new" "$app"
+    # The command is a link into the app, so there is one copy to upgrade.
+    ln -sfn "$app_exe" "$exe.new.$$"
+    mv -f "$exe.new.$$" "$exe"
+    # Let Spotlight find it right away instead of at its next scan.
+    if command -v mdimport >/dev/null 2>&1; then mdimport "$app" >/dev/null 2>&1 || true; fi
+    launch_exe="$app_exe"
+    version=$("$exe" --version 2>/dev/null || echo "${name%-"$target".tar.gz}")
+    say "Installed $version to $app"
+    say "Start it with Cmd-Space, then type cocaine. The cocaine command is linked at $exe"
+  else
+    cp "$new" "$exe.new.$$"
+    chmod 755 "$exe.new.$$"
+    mv -f "$exe.new.$$" "$exe"
+    launch_exe="$exe"
+    version=$("$exe" --version 2>/dev/null || echo "${name%-"$target".tar.gz}")
+    say "Installed $version to $exe"
+  fi
+
+  # macOS LaunchAgent that starts cocaine at login.
+  write_plist() {
+    mkdir -p "$(dirname "$plist")"
+    cat >"$plist.new.$$" <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>$label</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>$launch_exe</string>
+  </array>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>ProcessType</key>
+  <string>Interactive</string>
+</dict>
+</plist>
+EOF
+    mv -f "$plist.new.$$" "$plist"
+  }
 
   desktop_entry() {
     # $1: the file to write, $2: extra lines.
@@ -219,12 +304,14 @@ EOF
     mkdir -p "$(dirname "$icon_file")"
     cat >"$icon_file" <<'SVG'
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <rect width="64" height="64" rx="14" fill="#6f4e37"/>
-  <g fill="none" stroke="#fff" stroke-width="4" stroke-linecap="round">
-    <path d="M24 8c-3 4 3 6 0 10M32 8c-3 4 3 6 0 10M40 8c-3 4 3 6 0 10"/>
-    <path d="M47 30h3a7 7 0 0 1 0 14h-4"/>
+  <rect width="64" height="64" rx="14" fill="#20798c"/>
+  <path d="M28.5 17h7v4c0 3 8 5 8 11v20a4 4 0 0 1-4 4h-15a4 4 0 0 1-4-4V32c0-6 8-8 8-11z" fill="#ceeeec"/>
+  <rect x="27" y="10" width="10" height="7" rx="1.5" fill="#ff7a59"/>
+  <rect x="20.5" y="36" width="23" height="9" fill="#ff7a59"/>
+  <path d="M20.5 40.5c4-2.5 7.5-2.5 11.5 0s7.5 2.5 11.5 0" fill="none" stroke="#fff" stroke-width="1.6"/>
+  <g fill="none" stroke="#fff" stroke-width="1.6">
+    <circle cx="47" cy="16" r="3"/><circle cx="51" cy="9" r="2"/><circle cx="45" cy="8" r="1.4"/>
   </g>
-  <path d="M14 26h34v14a14 14 0 0 1-14 14h-6a14 14 0 0 1-14-14z" fill="#fff"/>
 </svg>
 SVG
     if command -v gtk-update-icon-cache >/dev/null 2>&1; then
@@ -249,36 +336,19 @@ SVG
       say "cocaine will start at login ($autostart_file)"
       if [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ] && ! pgrep -x cocaine >/dev/null 2>&1; then
         nohup "$exe" >/dev/null 2>&1 &
-        say "Started cocaine; look for the cup in the top bar."
+        say "Started cocaine; look for the soda bottle in the top bar."
       fi
     else
-      mkdir -p "$(dirname "$plist")"
-      cat >"$plist.new.$$" <<EOF
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-  <key>Label</key>
-  <string>$label</string>
-  <key>ProgramArguments</key>
-  <array>
-    <string>$exe</string>
-  </array>
-  <key>RunAtLoad</key>
-  <true/>
-  <key>ProcessType</key>
-  <string>Interactive</string>
-</dict>
-</plist>
-EOF
-      mv -f "$plist.new.$$" "$plist"
+      write_plist
       launch_agent_stop
       launchctl bootstrap "gui/$(id -u)" "$plist" 2>/dev/null ||
         warn "could not start the LaunchAgent now; it will start at your next login"
-      say "cocaine will start at login ($plist); look for the cup in the menu bar."
+      say "cocaine will start at login ($plist); look for the soda bottle in the menu bar."
     fi
   elif [ "$platform" = macos ] && [ -f "$plist" ]; then
-    # Upgrading with autostart already set up: restart on the new binary.
+    # Upgrading with autostart already set up: point it at the new install
+    # and restart it on the new binary.
+    write_plist
     launch_agent_stop
     launchctl bootstrap "gui/$(id -u)" "$plist" 2>/dev/null || true
   fi

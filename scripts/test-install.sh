@@ -58,6 +58,7 @@ test_linux() {
   ok "linux: install"
   [ -f "$home/.local/share/applications/cocaine.desktop" ] || fail "menu entry"
   [ -f "$home/.local/share/icons/hicolor/scalable/apps/cocaine.svg" ] || fail "icon"
+  grep -q '^Exec=".*/cocaine" start --foreground$' "$home/.local/share/applications/cocaine.desktop" || fail "menu entry does not start the menu bar app"
   ok "linux: menu entry and icon"
   run "$rel" "$home" "" --autostart >/dev/null 2>&1 || fail "install --autostart"
   [ -f "$home/.config/autostart/cocaine.desktop" ] || fail "autostart entry"

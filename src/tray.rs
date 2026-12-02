@@ -75,6 +75,9 @@ struct App {
     default_duration: Option<Duration>,
     updates: Updates,
     next_check: Instant,
+    /// This program, found at startup: an update replaces the file, after
+    /// which Linux no longer reports its path.
+    exe: Result<std::path::PathBuf, String>,
 }
 
 impl App {
@@ -210,9 +213,10 @@ impl App {
     fn install_update(&mut self, tag: String) {
         self.set_updates(Updates::Installing(tag.clone()));
         let proxy = self.proxy.clone();
+        let exe = self.exe.clone();
         std::thread::spawn(move || {
             let result = (|| {
-                let exe = update::current_exe()?;
+                let exe = exe?;
                 let log = open_log().map_err(|e| format!("cannot write the update log: {e}"))?;
                 update::install(&tag, &exe, Some(log))
             })();
@@ -352,6 +356,7 @@ pub fn run(opts: Options) -> i32 {
                     default_duration: opts.default_duration,
                     updates: Updates::Idle,
                     next_check: Instant::now(),
+                    exe: update::current_exe(),
                 };
                 match opts.start_active {
                     Some(dur) => {
@@ -429,7 +434,7 @@ pub fn run(opts: Options) -> i32 {
                     Ok(()) => {
                         // Start the new version in the same state and step aside.
                         let args = a.relaunch_args();
-                        match update::current_exe().and_then(|exe| {
+                        match a.exe.clone().and_then(|exe| {
                             update::relaunch(&exe, &args).map_err(|e| e.to_string())
                         }) {
                             Ok(()) => {

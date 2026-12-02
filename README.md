@@ -1,8 +1,8 @@
-# cocaine ☕
+# cocaine 🥤
 
 Keep your computer awake. A tiny Rust alternative to [Caffeine](https://www.caffeine-app.net/) for **macOS** and **Linux** (Ubuntu and other GNOME desktops, KDE, …).
 
-`cocaine` puts a coffee cup in your menu bar / top bar. Turn it on and your computer won't fall asleep; turn it off and it will. It uses the operating system's own sleep-inhibition APIs, so there's no mouse-jiggling or other hacks.
+`cocaine` puts a soda bottle in your menu bar / top bar. Turn it on and your computer won't fall asleep; turn it off and it will. It uses the operating system's own sleep-inhibition APIs, so there's no mouse-jiggling or other hacks.
 
 ## Install
 
@@ -14,7 +14,7 @@ curl -fsSL https://raw.githubusercontent.com/nexburst/cocaine/main/install.sh | 
 
 On **macOS** this installs `cocaine.app` into `/Applications` (or `~/Applications`), so you start it like any app: press **⌘Space**, type `cocaine`, hit Return. On **Linux** it adds an app-launcher entry. Either way the `cocaine` command goes in `~/.local/bin`. The download is checked against the release's `SHA256SUMS` first, and running the script again upgrades.
 
-Only one cocaine runs at a time: starting it again while the cup is already in the menu bar does nothing.
+Only one cocaine runs at a time: starting it again while the bottle is already in the menu bar does nothing.
 
 - Start at login too: `... | sh -s -- --autostart` (a LaunchAgent on macOS, `~/.config/autostart` on Linux)
 - Uninstall: `... | sh -s -- --uninstall`
@@ -40,10 +40,10 @@ cocaine -t 1h      # "Activate" lasts 1 hour instead of indefinitely
 cocaine -d         # also keep the display on
 ```
 
-- **macOS:** left-click the cup to toggle; right-click for the menu.
-- **Linux:** click the cup to open the menu (AppIndicators don't support click-to-toggle).
+- **macOS:** left-click the bottle to toggle; right-click for the menu.
+- **Linux:** click the bottle to open the menu (AppIndicators don't support click-to-toggle).
 - Menu: *Activate/Deactivate*, *Activate for* (5 min … 5 hours, or indefinitely), *Keep display on*, *Quit*.
-- While a timed session is running, the remaining time is shown next to the cup.
+- While a timed session is running, the remaining time is shown next to the bottle. It's a full bottle with fizz while active, an empty outline while off.
 
 ## Terminal mode
 

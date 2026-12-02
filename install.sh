@@ -304,12 +304,14 @@ EOF
     mkdir -p "$(dirname "$icon_file")"
     cat >"$icon_file" <<'SVG'
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <rect width="64" height="64" rx="14" fill="#6f4e37"/>
-  <g fill="none" stroke="#fff" stroke-width="4" stroke-linecap="round">
-    <path d="M24 8c-3 4 3 6 0 10M32 8c-3 4 3 6 0 10M40 8c-3 4 3 6 0 10"/>
-    <path d="M47 30h3a7 7 0 0 1 0 14h-4"/>
+  <rect width="64" height="64" rx="14" fill="#20798c"/>
+  <path d="M28.5 17h7v4c0 3 8 5 8 11v20a4 4 0 0 1-4 4h-15a4 4 0 0 1-4-4V32c0-6 8-8 8-11z" fill="#ceeeec"/>
+  <rect x="27" y="10" width="10" height="7" rx="1.5" fill="#ff7a59"/>
+  <rect x="20.5" y="36" width="23" height="9" fill="#ff7a59"/>
+  <path d="M20.5 40.5c4-2.5 7.5-2.5 11.5 0s7.5 2.5 11.5 0" fill="none" stroke="#fff" stroke-width="1.6"/>
+  <g fill="none" stroke="#fff" stroke-width="1.6">
+    <circle cx="47" cy="16" r="3"/><circle cx="51" cy="9" r="2"/><circle cx="45" cy="8" r="1.4"/>
   </g>
-  <path d="M14 26h34v14a14 14 0 0 1-14 14h-6a14 14 0 0 1-14-14z" fill="#fff"/>
 </svg>
 SVG
     if command -v gtk-update-icon-cache >/dev/null 2>&1; then
@@ -334,14 +336,14 @@ SVG
       say "cocaine will start at login ($autostart_file)"
       if [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ] && ! pgrep -x cocaine >/dev/null 2>&1; then
         nohup "$exe" >/dev/null 2>&1 &
-        say "Started cocaine; look for the cup in the top bar."
+        say "Started cocaine; look for the soda bottle in the top bar."
       fi
     else
       write_plist
       launch_agent_stop
       launchctl bootstrap "gui/$(id -u)" "$plist" 2>/dev/null ||
         warn "could not start the LaunchAgent now; it will start at your next login"
-      say "cocaine will start at login ($plist); look for the cup in the menu bar."
+      say "cocaine will start at login ($plist); look for the soda bottle in the menu bar."
     fi
   elif [ "$platform" = macos ] && [ -f "$plist" ]; then
     # Upgrading with autostart already set up: point it at the new install

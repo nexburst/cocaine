@@ -1,6 +1,6 @@
 //! Menu bar / top bar app.
 //!
-//! macOS: left-click the cup to toggle, right-click for options.
+//! macOS: left-click the bottle to toggle, right-click for options.
 //! Linux: an AppIndicator; click opens the menu (AppIndicators have no click events).
 
 use std::time::{Duration, Instant};
@@ -106,12 +106,12 @@ impl App {
 }
 
 pub fn run(default_duration: Option<Duration>, display: bool, start_active: bool) -> i32 {
-    // One cup in the menu bar: launching again (Spotlight, login item, a
+    // One bottle in the menu bar: launching again (Spotlight, login item, a
     // terminal) while it is already running does nothing.
     let _lock = match single_instance_lock() {
         Ok(lock) => lock,
         Err(()) => {
-            eprintln!("cocaine is already running; look for the cup in the menu bar.");
+            eprintln!("cocaine is already running; look for the soda bottle in the menu bar.");
             return 0;
         }
     };
@@ -164,7 +164,7 @@ pub fn run(default_duration: Option<Duration>, display: bool, start_active: bool
                 let tray = TrayIconBuilder::new()
                     .with_menu(Box::new(menu))
                     .with_menu_on_left_click(false)
-                    .with_icon(cup_icon(false))
+                    .with_icon(bottle_icon(false))
                     .with_tooltip("cocaine")
                     .build()
                     .expect("failed to create menu bar icon");
@@ -266,17 +266,17 @@ fn single_instance_lock() -> Result<Option<std::fs::File>, ()> {
     }
 }
 
-fn cup_icon(active: bool) -> Icon {
-    Icon::from_rgba(icon::cup(active), icon::SIZE, icon::SIZE).expect("valid icon")
+fn bottle_icon(active: bool) -> Icon {
+    Icon::from_rgba(icon::bottle(active), icon::SIZE, icon::SIZE).expect("valid icon")
 }
 
 /// macOS template images are tinted by the system to match the menu bar.
 #[cfg(target_os = "macos")]
 fn set_icon(tray: &TrayIcon, active: bool) -> tray_icon::Result<()> {
-    tray.set_icon_templated(Some(cup_icon(active)))
+    tray.set_icon_templated(Some(bottle_icon(active)))
 }
 
 #[cfg(not(target_os = "macos"))]
 fn set_icon(tray: &TrayIcon, active: bool) -> tray_icon::Result<()> {
-    tray.set_icon(Some(cup_icon(active)))
+    tray.set_icon(Some(bottle_icon(active)))
 }

@@ -55,6 +55,19 @@ pub fn format_remaining(d: Duration) -> String {
     }
 }
 
+/// A duration in words for settings, e.g. `30 minutes`, `2 hours`, `1:30:00`.
+pub fn human(d: Duration) -> String {
+    let secs = d.as_secs();
+    let plural = |n: u64, unit: &str| format!("{n} {unit}{}", if n == 1 { "" } else { "s" });
+    match secs {
+        0 => "0 seconds".into(),
+        s if s % 3600 == 0 => plural(s / 3600, "hour"),
+        s if s % 60 == 0 && s < 3600 => plural(s / 60, "minute"),
+        s if s < 60 => plural(s, "second"),
+        _ => format_remaining(d),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -84,6 +97,15 @@ mod tests {
         assert!(parse("10x").is_err());
         assert!(parse("m").is_err());
         assert!(parse("1h30").is_err());
+    }
+
+    #[test]
+    fn in_words() {
+        assert_eq!(human(Duration::from_secs(1800)), "30 minutes");
+        assert_eq!(human(Duration::from_secs(60)), "1 minute");
+        assert_eq!(human(Duration::from_secs(7200)), "2 hours");
+        assert_eq!(human(Duration::from_secs(45)), "45 seconds");
+        assert_eq!(human(Duration::from_secs(5400)), "1:30:00");
     }
 
     #[test]

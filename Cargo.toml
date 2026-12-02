@@ -1,6 +1,6 @@
 [package]
 name = "cocaine"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2024"
 description = "Keep your computer awake. A tiny Rust alternative to Caffeine for macOS and Linux."
 license = "MIT"

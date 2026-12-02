@@ -271,6 +271,8 @@ cocaine_install() {
   <key>ProgramArguments</key>
   <array>
     <string>$launch_exe</string>
+    <string>start</string>
+    <string>--foreground</string>
   </array>
   <key>RunAtLoad</key>
   <true/>
@@ -290,7 +292,7 @@ EOF
 Type=Application
 Name=cocaine
 Comment=Keep your computer awake
-Exec="$exe"
+Exec="$exe" start --foreground
 TryExec=$exe
 Icon=cocaine
 Terminal=false
@@ -335,7 +337,7 @@ SVG
       desktop_entry "$autostart_file" "X-GNOME-Autostart-enabled=true"
       say "cocaine will start at login ($autostart_file)"
       if [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ] && ! pgrep -x cocaine >/dev/null 2>&1; then
-        nohup "$exe" >/dev/null 2>&1 &
+        nohup "$exe" start --foreground >/dev/null 2>&1 &
         say "Started cocaine; look for the soda bottle in the top bar."
       fi
     else

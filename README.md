@@ -31,19 +31,44 @@ cargo install --git https://github.com/nexburst/cocaine
 
 ## Menu bar app
 
-Start it from Spotlight (macOS) or the app launcher (Linux), or from a terminal:
+Start it from Spotlight (macOS, ⌘Space → `cocaine`) or the app launcher (Linux), or from a terminal:
 
 ```sh
-cocaine            # start the menu bar app
-cocaine -a         # start already active
-cocaine -t 1h      # "Activate" lasts 1 hour instead of indefinitely
-cocaine -d         # also keep the display on
+cocaine start            # start the menu bar app in the background
+cocaine start -a         # ...already active
+cocaine start -t 1h      # "Activate" lasts 1 hour instead of indefinitely
+cocaine start -d         # also keep the display on
 ```
+
+`cocaine` on its own, in a terminal, prints help. Started without a terminal (Spotlight, a launcher, a login item), it starts the menu bar app.
 
 - **macOS:** left-click the bottle to toggle; right-click for the menu.
 - **Linux:** click the bottle to open the menu (AppIndicators don't support click-to-toggle).
-- Menu: *Activate/Deactivate*, *Activate for* (5 min … 5 hours, or indefinitely), *Keep display on*, *Quit*.
-- While a timed session is running, the remaining time is shown next to the bottle. It's a full bottle with fizz while active, an empty outline while off.
+- The top of the menu says what cocaine is doing: *Off*, *Active · indefinitely*, or *Active · 24:13 left, until 15:20*, plus *display on* when that is set. The same text is the tooltip.
+- *Activate for* has a checkmark on the length of the current session; while a timed session runs, the time left is shown next to the bottle.
+- It's a full bottle with fizz while active, an empty outline while off.
+
+## Current settings
+
+```console
+$ cocaine status
+cocaine 0.3.0
+Menu bar app:   running (pid 4242)
+Sleep:          active, 24:13 left (until 15:20)
+Keep display:   off (the screen may still blank)
+Activate uses:  indefinitely
+```
+
+## Updating
+
+```sh
+cocaine update           # install the latest release, if it is newer
+cocaine update --check   # only say whether there is one
+```
+
+The menu bar app checks for a new release when it starts and once a day. When there is one, its menu shows **Update to vX.Y.Z…**; choosing it installs the update and restarts cocaine in the same state (an active session stays active). *Check for Updates…* checks right away. Updates run the release's own `install.sh`, so they are checked against `SHA256SUMS` like a fresh install. The menu bar app logs updates to `~/Library/Logs/cocaine-update.log` (macOS) or `~/.local/state/cocaine/update.log` (Linux).
+
+If you installed with `cargo install`, update with `cargo install --git https://github.com/nexburst/cocaine --force` instead.
 
 ## Terminal mode
 

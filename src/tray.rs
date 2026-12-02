@@ -6,7 +6,7 @@
 use std::time::{Duration, Instant};
 
 use tao::event::{Event, StartCause};
-use tao::event_loop::{ControlFlow, EventLoopBuilder};
+use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy};
 #[cfg(target_os = "macos")]
 use tao::platform::macos::{ActivationPolicy, EventLoopExtMacOS};
 use tray_icon::menu::{
@@ -15,7 +15,8 @@ use tray_icon::menu::{
 use tray_icon::{Icon, MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
 
 use crate::assertion::{Assertion, Kind};
-use crate::{duration, icon};
+use crate::state::{self, State};
+use crate::{duration, icon, instance, update};
 
 const PRESETS: &[(&str, Option<u64>)] = &[
     ("Indefinitely", None),
@@ -28,20 +29,52 @@ const PRESETS: &[(&str, Option<u64>)] = &[
     ("5 hours", Some(5 * 3600)),
 ];
 
+/// How often the menu bar app looks for a new release.
+const UPDATE_CHECK_EVERY: Duration = Duration::from_secs(24 * 3600);
+
+/// How the menu bar app starts.
+pub struct Options {
+    /// What "Activate" and a left-click use; `None` is indefinitely.
+    pub default_duration: Option<Duration>,
+    pub display: bool,
+    /// Start active for this long (`Some(None)`: indefinitely).
+    pub start_active: Option<Option<Duration>>,
+}
+
 enum UserEvent {
     Tray(TrayIconEvent),
     Menu(MenuEvent),
+    /// A finished update check: the latest tag, and whether the user asked.
+    Checked(Result<String, String>, bool),
+    /// A finished update install.
+    Installed(Result<(), String>),
+}
+
+enum Updates {
+    Idle,
+    Checking,
+    UpToDate,
+    Available(String),
+    Installing(String),
+    Failed,
 }
 
 struct App {
     tray: TrayIcon,
+    proxy: EventLoopProxy<UserEvent>,
+    status: MenuItem,
     toggle: MenuItem,
     display: CheckMenuItem,
+    update_item: MenuItem,
     quit: MenuId,
-    presets: Vec<(MenuId, Option<Duration>)>,
+    presets: Vec<(CheckMenuItem, Option<Duration>)>,
     assertion: Option<Assertion>,
     deadline: Option<Instant>,
+    /// Which "Activate for" entry the current session came from.
+    selected: Option<usize>,
     default_duration: Option<Duration>,
+    updates: Updates,
+    next_check: Instant,
 }
 
 impl App {
@@ -53,13 +86,14 @@ impl App {
         }
     }
 
-    fn activate(&mut self, dur: Option<Duration>) {
+    fn activate(&mut self, dur: Option<Duration>, selected: Option<usize>) {
         // Re-create so a changed display setting takes effect.
         self.assertion = None;
         match Assertion::new(self.kind(), "cocaine: user requested") {
             Ok(a) => {
                 self.assertion = Some(a);
                 self.deadline = dur.map(|d| Instant::now() + d);
+                self.selected = selected;
             }
             Err(e) => eprintln!("cocaine: {e}"),
         }
@@ -69,6 +103,7 @@ impl App {
     fn deactivate(&mut self) {
         self.assertion = None;
         self.deadline = None;
+        self.selected = None;
         self.refresh();
     }
 
@@ -76,7 +111,32 @@ impl App {
         if self.assertion.is_some() {
             self.deactivate();
         } else {
-            self.activate(self.default_duration);
+            let dur = self.default_duration;
+            let preset = self.presets.iter().position(|(_, d)| *d == dur);
+            self.activate(dur, preset);
+        }
+    }
+
+    fn remaining(&self) -> Option<Duration> {
+        self.deadline
+            .map(|d| d.saturating_duration_since(Instant::now()))
+    }
+
+    /// One line describing the current state, for the menu and tooltip.
+    fn describe(&self) -> String {
+        let display = if self.display.is_checked() {
+            " · display on"
+        } else {
+            ""
+        };
+        match (self.assertion.is_some(), self.remaining()) {
+            (false, _) => "Off: your computer can sleep".to_string(),
+            (true, None) => format!("Active · indefinitely{display}"),
+            (true, Some(left)) => format!(
+                "Active · {} left, until {}{display}",
+                duration::format_remaining(left),
+                state::clock(state::now_unix() + left.as_secs())
+            ),
         }
     }
 
@@ -85,30 +145,132 @@ impl App {
         let _ = set_icon(&self.tray, active);
         self.toggle
             .set_text(if active { "Deactivate" } else { "Activate" });
-        let tooltip = match (active, self.deadline) {
-            (false, _) => "cocaine: inactive".to_string(),
-            (true, None) => "cocaine: active indefinitely".to_string(),
-            (true, Some(_)) => "cocaine: active (timed)".to_string(),
-        };
-        let _ = self.tray.set_tooltip(Some(tooltip));
-        self.update_title();
+        for (i, (item, _)) in self.presets.iter().enumerate() {
+            item.set_checked(active && self.selected == Some(i));
+        }
+        self.tick();
     }
 
-    fn update_title(&self) {
-        match (self.assertion.is_some(), self.deadline) {
-            (true, Some(d)) => {
-                let left = d.saturating_duration_since(Instant::now());
-                self.tray.set_title(Some(duration::format_remaining(left)));
-            }
+    /// The parts that change every second: countdown, status line, state file.
+    fn tick(&self) {
+        let text = self.describe();
+        self.status.set_text(&text);
+        let _ = self.tray.set_tooltip(Some(format!("cocaine: {text}")));
+        match (self.assertion.is_some(), self.remaining()) {
+            (true, Some(left)) => self.tray.set_title(Some(duration::format_remaining(left))),
             _ => self.tray.set_title(None::<&str>),
         }
+        self.save_state();
+    }
+
+    fn save_state(&self) {
+        State {
+            version: update::CURRENT.to_string(),
+            pid: std::process::id(),
+            active: self.assertion.is_some(),
+            until: self
+                .remaining()
+                .filter(|_| self.assertion.is_some())
+                .map(|left| state::now_unix() + left.as_secs()),
+            display: self.display.is_checked(),
+            default_duration: self.default_duration,
+        }
+        .save();
+    }
+
+    fn set_updates(&mut self, u: Updates) {
+        let (text, enabled) = match &u {
+            Updates::Idle => ("Check for Updates…".to_string(), true),
+            Updates::Checking => ("Checking for Updates…".to_string(), false),
+            Updates::UpToDate => (format!("cocaine {} is up to date", update::CURRENT), true),
+            Updates::Available(tag) => (format!("Update to {tag}…"), true),
+            Updates::Installing(tag) => (format!("Updating to {tag}…"), false),
+            Updates::Failed => ("Update failed (see log): try again".to_string(), true),
+        };
+        self.update_item.set_text(text);
+        self.update_item.set_enabled(enabled);
+        self.updates = u;
+    }
+
+    fn check_for_updates(&mut self, asked: bool) {
+        self.next_check = Instant::now() + UPDATE_CHECK_EVERY;
+        if matches!(self.updates, Updates::Checking | Updates::Installing(_)) {
+            return;
+        }
+        // A quiet check doesn't change the menu unless it finds something.
+        if asked {
+            self.set_updates(Updates::Checking);
+        }
+        let proxy = self.proxy.clone();
+        std::thread::spawn(move || {
+            let _ = proxy.send_event(UserEvent::Checked(update::latest_tag(), asked));
+        });
+    }
+
+    fn install_update(&mut self, tag: String) {
+        self.set_updates(Updates::Installing(tag.clone()));
+        let proxy = self.proxy.clone();
+        std::thread::spawn(move || {
+            let result = (|| {
+                let exe = update::current_exe()?;
+                let log = open_log().map_err(|e| format!("cannot write the update log: {e}"))?;
+                update::install(&tag, &exe, Some(log))
+            })();
+            let _ = proxy.send_event(UserEvent::Installed(result));
+        });
+    }
+
+    /// Arguments that start the new version in the same state as this one.
+    fn relaunch_args(&self) -> Vec<String> {
+        let mut args = vec!["start".to_string(), "--foreground".to_string()];
+        if let Some(d) = self.default_duration {
+            args.push("--duration".into());
+            args.push(d.as_secs().to_string());
+        }
+        if self.display.is_checked() {
+            args.push("--display".into());
+        }
+        if self.assertion.is_some() {
+            args.push("--resume".into());
+            args.push(match self.remaining() {
+                Some(left) => left.as_secs().max(1).to_string(),
+                None => "indefinitely".into(),
+            });
+        }
+        args
     }
 }
 
-pub fn run(default_duration: Option<Duration>, display: bool, start_active: bool) -> i32 {
+fn open_log() -> std::io::Result<std::fs::File> {
+    let path = update::log_path();
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    let mut f = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&path)?;
+    use std::io::Write;
+    writeln!(
+        f,
+        "--- cocaine {} update, {}",
+        update::CURRENT,
+        state::now_unix()
+    )?;
+    Ok(f)
+}
+
+fn log_line(msg: &str) {
+    if let Ok(mut f) = open_log() {
+        use std::io::Write;
+        let _ = writeln!(f, "{msg}");
+    }
+}
+
+pub fn run(opts: Options) -> i32 {
     // One bottle in the menu bar: launching again (Spotlight, login item, a
     // terminal) while it is already running does nothing.
-    let _lock = match single_instance_lock() {
+    let _lock = match instance::lock() {
         Ok(lock) => lock,
         Err(()) => {
             eprintln!("cocaine is already running; look for the soda bottle in the menu bar.");
@@ -129,6 +291,7 @@ pub fn run(default_duration: Option<Duration>, display: bool, start_active: bool
     MenuEvent::set_event_handler(Some(std::sync::Arc::new(move |e: MenuEvent| {
         let _ = proxy.send_event(UserEvent::Menu(e));
     })));
+    let proxy = event_loop.create_proxy();
 
     let mut app: Option<App> = None;
 
@@ -139,24 +302,29 @@ pub fn run(default_duration: Option<Duration>, display: bool, start_active: bool
             // The tray icon must be created once the event loop is running.
             Event::NewEvents(StartCause::Init) => {
                 let menu = Menu::new();
+                let status = MenuItem::new("Off", false, None);
                 let toggle = MenuItem::new("Activate", true, None);
-                let display_item = CheckMenuItem::new("Keep display on", true, display, None);
+                let display_item = CheckMenuItem::new("Keep display on", true, opts.display, None);
+                let update_item = MenuItem::new("Check for Updates…", true, None);
                 let quit = MenuItem::new("Quit cocaine", true, None);
 
                 let activate_for = Submenu::new("Activate for", true);
                 let mut presets = Vec::new();
                 for (label, secs) in PRESETS {
-                    let item = MenuItem::new(*label, true, None);
-                    presets.push((item.id().clone(), secs.map(Duration::from_secs)));
+                    let item = CheckMenuItem::new(*label, true, false, None);
                     activate_for.append(&item).expect("menu append");
+                    presets.push((item, secs.map(Duration::from_secs)));
                 }
 
                 menu.append_items(&[
+                    &status,
+                    &PredefinedMenuItem::separator(),
                     &toggle,
                     &activate_for,
                     &PredefinedMenuItem::separator(),
                     &display_item,
                     &PredefinedMenuItem::separator(),
+                    &update_item,
                     &quit,
                 ])
                 .expect("menu append");
@@ -171,19 +339,28 @@ pub fn run(default_duration: Option<Duration>, display: bool, start_active: bool
 
                 let mut a = App {
                     tray,
+                    proxy: proxy.clone(),
+                    status,
                     toggle,
                     display: display_item,
+                    update_item,
                     quit: quit.id().clone(),
                     presets,
                     assertion: None,
                     deadline: None,
-                    default_duration,
+                    selected: None,
+                    default_duration: opts.default_duration,
+                    updates: Updates::Idle,
+                    next_check: Instant::now(),
                 };
-                if start_active {
-                    a.activate(default_duration);
-                } else {
-                    a.refresh();
+                match opts.start_active {
+                    Some(dur) => {
+                        let preset = a.presets.iter().position(|(_, d)| *d == dur);
+                        a.activate(dur, preset);
+                    }
+                    None => a.refresh(),
                 }
+                a.check_for_updates(false);
                 app = Some(a);
             }
 
@@ -201,6 +378,7 @@ pub fn run(default_duration: Option<Duration>, display: bool, start_active: bool
                 let Some(a) = app.as_mut() else { return };
                 if ev.id == a.quit {
                     a.deactivate();
+                    State::remove();
                     *control_flow = ControlFlow::Exit;
                     return;
                 } else if ev.id == *a.toggle.id() {
@@ -208,62 +386,90 @@ pub fn run(default_duration: Option<Duration>, display: bool, start_active: bool
                 } else if ev.id == *a.display.id() {
                     // Apply the new mode to an active session, keeping its deadline.
                     if a.assertion.is_some() {
-                        let remaining = a
-                            .deadline
-                            .map(|d| d.saturating_duration_since(Instant::now()));
-                        a.activate(remaining);
+                        let (left, sel) = (a.remaining(), a.selected);
+                        a.activate(left, sel);
+                    } else {
+                        a.refresh();
                     }
-                } else if let Some((_, dur)) = a.presets.iter().find(|(id, _)| *id == ev.id) {
-                    let dur = *dur;
-                    a.activate(dur);
+                } else if ev.id == *a.update_item.id() {
+                    match &a.updates {
+                        Updates::Available(tag) => {
+                            let tag = tag.clone();
+                            a.install_update(tag);
+                        }
+                        Updates::Checking | Updates::Installing(_) => {}
+                        _ => a.check_for_updates(true),
+                    }
+                } else if let Some(i) = a.presets.iter().position(|(item, _)| *item.id() == ev.id) {
+                    let dur = a.presets[i].1;
+                    a.activate(dur, Some(i));
+                }
+            }
+
+            Event::UserEvent(UserEvent::Checked(result, asked)) => {
+                let Some(a) = app.as_mut() else { return };
+                match result {
+                    Ok(tag) if update::is_newer(&tag, update::CURRENT) => {
+                        a.set_updates(Updates::Available(tag))
+                    }
+                    Ok(_) if asked => a.set_updates(Updates::UpToDate),
+                    Ok(_) => {}
+                    Err(e) if asked => {
+                        log_line(&format!("update check failed: {e}"));
+                        a.set_updates(Updates::Failed);
+                    }
+                    // A quiet check that failed (offline, say) changes nothing.
+                    Err(_) => {}
+                }
+            }
+
+            Event::UserEvent(UserEvent::Installed(result)) => {
+                let Some(a) = app.as_mut() else { return };
+                match result {
+                    Ok(()) => {
+                        // Start the new version in the same state and step aside.
+                        let args = a.relaunch_args();
+                        match update::current_exe().and_then(|exe| {
+                            update::relaunch(&exe, &args).map_err(|e| e.to_string())
+                        }) {
+                            Ok(()) => {
+                                a.deactivate();
+                                *control_flow = ControlFlow::Exit;
+                                return;
+                            }
+                            Err(e) => {
+                                log_line(&format!("updated, but could not restart: {e}"));
+                                a.set_updates(Updates::Idle);
+                            }
+                        }
+                    }
+                    Err(e) => {
+                        log_line(&format!("update failed: {e}"));
+                        a.set_updates(Updates::Failed);
+                    }
                 }
             }
 
             _ => {}
         }
 
+        let Some(a) = app.as_mut() else { return };
+        let now = Instant::now();
+        if now >= a.next_check {
+            a.check_for_updates(false);
+        }
+        let mut wake = a.next_check;
         // Expire timed sessions and tick the countdown in the menu bar.
-        if let Some(a) = app.as_mut()
-            && let Some(deadline) = a.deadline
-        {
-            let now = Instant::now();
+        if let Some(deadline) = a.deadline {
             if now >= deadline {
                 a.deactivate();
             } else {
-                a.update_title();
-                let next_tick = now + Duration::from_secs(1);
-                *control_flow = ControlFlow::WaitUntil(next_tick.min(deadline));
+                a.tick();
+                wake = wake.min(deadline).min(now + Duration::from_secs(1));
             }
         }
+        *control_flow = ControlFlow::WaitUntil(wake);
     })
-}
-
-/// Takes a per-user lock for the lifetime of the menu bar app. `Err` means
-/// another instance holds it; `Ok(None)` means no lock file could be made,
-/// in which case running anyway beats refusing to start.
-fn single_instance_lock() -> Result<Option<std::fs::File>, ()> {
-    use std::os::unix::io::AsRawFd;
-
-    // SAFETY: getuid cannot fail.
-    let uid = unsafe { libc::getuid() };
-    let dir = std::env::var_os("XDG_RUNTIME_DIR")
-        .map(std::path::PathBuf::from)
-        .unwrap_or_else(std::env::temp_dir);
-    let path = dir.join(format!("cocaine-{uid}.lock"));
-    let Ok(file) = std::fs::OpenOptions::new()
-        .create(true)
-        .truncate(false)
-        .write(true)
-        .open(&path)
-    else {
-        return Ok(None);
-    };
-    // SAFETY: the fd is valid while `file` lives; the lock is released when it closes.
-    if unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0 {
-        Ok(Some(file))
-    } else {
-        Err(())
-    }
 }
 
 fn bottle_icon(active: bool) -> Icon {
